@@ -152,6 +152,8 @@ const request = (query) =>
     new Request(
         `https://example.test/api/admin/call-outs/export${query ?? ""}`,
     );
+const dailyHeader =
+    '"work_date","hours_to_log","minutes_worked","duty_role","start_athens","end_athens","reason"';
 function reset(role = "ADMIN") {
     state.session = role ? { user: { id: "admin", role } } : null;
     state.callOutQueries = [];
@@ -222,7 +224,7 @@ test("member and month filters retain cross-month daily portions and exclude oth
     );
 });
 
-test("combined team export includes daily member identities and formatted normal and overtime sections", async () => {
+test("combined team export groups complete personal exports under member names, keeping namesakes separate", async () => {
     reset();
     entries.push(
         entry(
@@ -249,46 +251,45 @@ test("combined team export includes daily member identities and formatted normal
             response.headers.get("Content-Disposition"),
             /filename="team-call-outs-daily-hours.csv"/,
         );
-        const rows = (await response.text()).split("\r\n");
-        assert.equal(
-            rows[0],
-            '"member_name","member_email","work_date","hours_to_log","minutes_worked","duty_role","start_athens","end_athens","reason"',
-        );
-        assert.match(
-            rows[1],
-            /^"Alex","former@example.test","2026-10-20","1","15"/,
-        );
-        assert.match(
-            rows[2],
-            /^"Admin","admin@example.test","2026-10-21","1","15"/,
-        );
-        assert.match(
-            rows[3],
-            /^"Alex","alex@example.test","2026-10-31","1","30"/,
-        );
-        assert.match(
-            rows[4],
-            /^"Alex","alex@example.test","2026-11-01","0","30"/,
-        );
-        assert.match(
-            rows[5],
-            /^"Alex","alex@example.test","2026-11-01","2","61"/,
-        );
-        assert.match(
-            rows[6],
-            /^"Alex","alex@example.test","2026-11-02","2","75","OVERTIME"/,
-        );
-        assert.deepEqual(rows.slice(7), [
+        const csv = await response.text();
+        assert.doesNotMatch(csv, /member_name|member_email|@example.test/);
+        assert.deepEqual(csv.split("\r\n"), [
+            '"Admin"',
+            dailyHeader,
+            '"2026-10-21","1","15","SUPPORT","2026-10-21T10:00","2026-10-21T10:15","Admin support"',
             '""',
             '""',
             '"Normal call-outs"',
-            '"20/10/26 | 10:00 - 10:15 | Alex (former@example.test) | Historical support"',
-            '"21/10/26 | 10:00 - 10:15 | Admin (admin@example.test) | Admin support"',
-            '"31/10/26 | 23:30 - 00:30 | Alex (alex@example.test) | Cross-month incident"',
-            '"01/11/26 | 00:30 - 01:31 | Alex (alex@example.test) | November support"',
+            '"21/10/26 | 10:00 - 10:15 | Admin support"',
             '""',
             '"Overtime"',
-            '"02/11/26 | 18:00 - 19:15 | Alex (alex@example.test) | Project overtime"',
+            '"No entries."',
+            '""',
+            '"Alex"',
+            dailyHeader,
+            '"2026-10-31","1","30","PRIMARY","2026-10-31T23:30","2026-11-01T00:30","Cross-month incident"',
+            '"2026-11-01","0","30","PRIMARY","2026-10-31T23:30","2026-11-01T00:30","Cross-month incident"',
+            '"2026-11-01","2","61","SUPPORT","2026-11-01T00:30","2026-11-01T01:31","November support"',
+            '"2026-11-02","2","75","OVERTIME","2026-11-02T18:00","2026-11-02T19:15","Project overtime"',
+            '""',
+            '""',
+            '"Normal call-outs"',
+            '"31/10/26 | 23:30 - 00:30 | Cross-month incident"',
+            '"01/11/26 | 00:30 - 01:31 | November support"',
+            '""',
+            '"Overtime"',
+            '"02/11/26 | 18:00 - 19:15 | Project overtime"',
+            '""',
+            '"Alex"',
+            dailyHeader,
+            '"2026-10-20","1","15","SUPPORT","2026-10-20T10:00","2026-10-20T10:15","Historical support"',
+            '""',
+            '""',
+            '"Normal call-outs"',
+            '"20/10/26 | 10:00 - 10:15 | Historical support"',
+            '""',
+            '"Overtime"',
+            '"No entries."',
         ]);
     } finally {
         entries.pop();
@@ -304,12 +305,14 @@ test("combined monthly team export allocates before work-month filtering and for
         october.headers.get("Content-Disposition"),
         /filename="team-call-outs-member-2026-10-daily-hours.csv"/,
     );
-    assert.deepEqual((await october.text()).split("\r\n").slice(1), [
-        '"Alex","alex@example.test","2026-10-31","1","30","PRIMARY","2026-10-31T23:30","2026-11-01T00:30","Cross-month incident"',
+    assert.deepEqual((await october.text()).split("\r\n"), [
+        '"Alex"',
+        dailyHeader,
+        '"2026-10-31","1","30","PRIMARY","2026-10-31T23:30","2026-11-01T00:30","Cross-month incident"',
         '""',
         '""',
         '"Normal call-outs"',
-        '"31/10/26 | 23:30 - 00:30 | Alex (alex@example.test) | Cross-month incident"',
+        '"31/10/26 | 23:30 - 00:30 | Cross-month incident"',
         '""',
         '"Overtime"',
         '"No entries."',
@@ -319,23 +322,22 @@ test("combined monthly team export allocates before work-month filtering and for
     ).text();
     assert.match(november, /"2026-11-01","0","30","PRIMARY"/);
     assert.match(november, /"2026-11-01","2","61","SUPPORT"/);
-    assert.match(
-        november,
-        /01\/11\/26 \| 00:30 - 01:31 \| Alex \(alex@example.test\) \| November support/,
-    );
+    assert.match(november, /01\/11\/26 \| 00:30 - 01:31 \| November support/);
     assert.doesNotMatch(
         november,
         /\| Cross-month incident|Historical support|Admin support/,
     );
     assert.equal(state.callOutQueries[0].where.userId, "engineer");
+    const allNovember = await (
+        await GET(request("?month=2026-11&format=daily"))
+    ).text();
+    assert.equal(allNovember, november);
 
     const inactive = await (
         await GET(request("?userId=inactive&format=daily"))
     ).text();
-    assert.match(
-        inactive,
-        /Alex \(former@example.test\) \| Historical support/,
-    );
+    assert.match(inactive, /^"Alex"\r\n"work_date"/);
+    assert.match(inactive, /20\/10\/26 \| 10:00 - 10:15 \| Historical support/);
     assert.doesNotMatch(
         inactive,
         /alex@example.test|Admin support|Cross-month incident/,
@@ -344,6 +346,7 @@ test("combined monthly team export allocates before work-month filtering and for
     const empty = await (
         await GET(request("?month=2025-01&format=daily"))
     ).text();
+    assert.equal(empty.split("\r\n")[0], dailyHeader);
     assert.deepEqual(empty.split("\r\n").slice(1), [
         '""',
         '""',
@@ -353,6 +356,33 @@ test("combined monthly team export allocates before work-month filtering and for
         '"Overtime"',
         '"No entries."',
     ]);
+});
+
+test("monthly name sections exclude members whose work ends at the month boundary", async () => {
+    reset();
+    entries.push(
+        entry(
+            "midnight",
+            "inactive",
+            "2026-11-30T23:30",
+            "2026-12-01T00:00",
+            "Ends at midnight",
+        ),
+    );
+    try {
+        const november = await (
+            await GET(request("?userId=inactive&month=2026-11&format=daily"))
+        ).text();
+        assert.match(november, /^"Alex"\r\n"work_date"/);
+        assert.match(november, /"2026-11-30","1","30"/);
+        const december = await (
+            await GET(request("?month=2026-12&format=daily"))
+        ).text();
+        assert.equal(december.split("\r\n")[0], dailyHeader);
+        assert.doesNotMatch(december, /"Alex"|"Admin"|Ends at midnight/);
+    } finally {
+        entries.pop();
+    }
 });
 
 test("invalid and repeated export filters fail before reading logs; empty results retain CSV headers", async () => {
@@ -447,7 +477,8 @@ test("team exports and links include work in a month with no new entries", async
         const csv = await (
             await GET(request("?userId=engineer&month=2027-01&format=daily"))
         ).text();
-        assert.match(csv, /"Alex","alex@example.test","2027-01-01","0","30"/);
+        assert.match(csv, /^"Alex"\r\n"work_date"/);
+        assert.match(csv, /"2027-01-01","0","30"/);
         assert.match(
             csv,
             /"Normal call-outs"\r\n"No entries\."\r\n""\r\n"Overtime"\r\n"No entries\."$/,
@@ -493,9 +524,10 @@ test("CSV protects member identities and reasons from formulas and escapes quote
     assert.match(csv, /"'=HYPERLINK\(""bad""\)\nsecond line"/);
 });
 
-test("combined team CSV escapes identities and reasons and keeps formatted entries on one row", async () => {
-    const { callOutDailyCsv } = await import("../src/lib/call-out-export.ts");
-    const csv = callOutDailyCsv(
+test("combined team CSV escapes name headings and reasons and keeps formatted entries on one row", async () => {
+    const { teamCallOutDailyCsv } =
+        await import("../src/lib/call-out-export.ts");
+    const csv = teamCallOutDailyCsv(
         [
             {
                 ...entries[0],
@@ -504,13 +536,13 @@ test("combined team CSV escapes identities and reasons and keeps formatted entri
             },
         ],
         null,
-        true,
     );
-    assert.match(csv, /"'\+Formula\nName","'@address"/);
+    assert.match(csv, /^"'\+Formula\nName"\r\n"work_date"/);
+    assert.doesNotMatch(csv, /@address|member_name|member_email/);
     assert.match(csv, /"'=HYPERLINK\(""bad""\)\nsecond line"/);
     assert.match(
         csv,
-        /"31\/10\/26 \| 23:30 - 00:30 \| \+Formula Name \(@address\) \| =HYPERLINK\(""bad""\) second line"/,
+        /"31\/10\/26 \| 23:30 - 00:30 \| =HYPERLINK\(""bad""\) second line"/,
     );
 });
 

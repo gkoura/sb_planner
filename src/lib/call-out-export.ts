@@ -15,10 +15,7 @@ function cell(value: string | number) {
     return `"${text.replace(/^[\s]*[=+@\-\t\r]/, "'$&").replace(/"/g, '""')}"`;
 }
 
-export function callOutFormatted(
-    entries: ExportEntry[],
-    includeMember = false,
-) {
+export function callOutFormatted(entries: ExportEntry[]) {
     const normal: string[] = [];
     const overtime: string[] = [];
     for (const entry of entries) {
@@ -26,15 +23,9 @@ export function callOutFormatted(
         const end = athensParts(entry.endedAt);
         const date = `${start.slice(8, 10)}/${start.slice(5, 7)}/${start.slice(2, 4)}`;
         const reason = entry.reason.replace(/[\r\n\u2028\u2029]+/g, " ");
-        const member = includeMember
-            ? `${entry.user?.name ?? ""} (${entry.user?.email ?? ""}) | `.replace(
-                  /[\r\n\u2028\u2029]+/g,
-                  " ",
-              )
-            : "";
         const section = entry.role === "OVERTIME" ? overtime : normal;
         section.push(
-            `${date} | ${start.slice(11)} - ${end.slice(11)} | ${member}${reason}`,
+            `${date} | ${start.slice(11)} - ${end.slice(11)} | ${reason}`,
         );
     }
     return [
@@ -86,14 +77,9 @@ export function callOutCsv(entries: ExportEntry[], includeMember = false) {
     return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
-export function callOutDailyCsv(
-    entries: ExportEntry[],
-    month: string | null,
-    includeMember = false,
-) {
+export function callOutDailyCsv(entries: ExportEntry[], month: string | null) {
     const rows: (string | number)[][] = [
         [
-            ...(includeMember ? ["member_name", "member_email"] : []),
             "work_date",
             "hours_to_log",
             "minutes_worked",
@@ -110,9 +96,6 @@ export function callOutDailyCsv(
             // Allocate the full entry before filtering by work month.
             if (month !== null && day.date.slice(0, 7) !== month) continue;
             rows.push([
-                ...(includeMember
-                    ? [entry.user?.name ?? "", entry.user?.email ?? ""]
-                    : []),
                 day.date,
                 day.hours,
                 day.minutes,
@@ -128,14 +111,42 @@ export function callOutDailyCsv(
             month === null ||
             athensParts(entry.startedAt).slice(0, 7) === month,
     );
-    const formattedRows = callOutFormatted(
-        formattedEntries,
-        includeMember,
-    ).split("\r\n");
+    const formattedRows = callOutFormatted(formattedEntries).split("\r\n");
     return [
         ...rows.map((row) => row.map(cell).join(",")),
         cell(""),
         cell(""),
         ...formattedRows.map(cell),
     ].join("\r\n");
+}
+
+export function teamCallOutDailyCsv(
+    entries: (ExportEntry & {
+        userId: string;
+        user: { name: string; email: string };
+    })[],
+    month: string | null,
+) {
+    const relevantEntries = entries.filter((entry) => {
+        if (month === null) return true;
+        const startMonth = athensParts(entry.startedAt).slice(0, 7);
+        const endMonth = athensParts(
+            new Date(entry.endedAt.getTime() - 1),
+        ).slice(0, 7);
+        return startMonth <= month && month <= endMonth;
+    });
+    const members = Map.groupBy(relevantEntries, (entry) => entry.userId);
+    const sections = Array.from(members.values())
+        .sort(
+            (a, b) =>
+                a[0].user.name.localeCompare(b[0].user.name) ||
+                a[0].userId.localeCompare(b[0].userId),
+        )
+        .map(
+            (memberEntries) =>
+                `${cell(memberEntries[0].user.name)}\r\n${callOutDailyCsv(memberEntries, month)}`,
+        );
+    return sections.length
+        ? sections.join(`\r\n${cell("")}\r\n`)
+        : callOutDailyCsv([], month);
 }

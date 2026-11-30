@@ -243,6 +243,22 @@ state becomes invalid if the month status or current run changes.
 
 ## Delivery milestones
 
+**Team export member sections (2026-11-30):** revised the combined team CSV
+to the user's supplied layout. Each member has a name-only heading followed by
+their complete personal-format export: the seven-column daily table, two blank
+rows, Normal call-outs, and Overtime. One blank row separates member sections;
+sections sort by display name with user ID as the tie-breaker. Grouping uses
+user IDs so equal names remain separate. This supersedes the earlier combined
+layout that repeated member names/emails in daily rows and formatted lines.
+Monthly exports omit members without work in the selected Athens month while
+retaining carryover work, including zero-hour rows. The existing filters,
+admin-only access, personal exports, and legacy team CSV remain compatible.
+Verified: all 119 tests, TypeScript, focused ESLint, formatting, and diff checks
+pass. Tests cover the full CSV layout, namesakes, inactive members, month and
+member filters, midnight boundaries, carryover, and CSV escaping with mocked
+database boundaries. Interactive browser downloads and Excel rendering remain
+unverified. No migration or package is needed.
+
 **Combined team call-out export (2026-11-30):** team Export results and
 Export month now offer Daily hours + formatted CSV, matching personal exports.
 The shared daily allocator preserves each call-out's rounded total, including
@@ -853,6 +869,16 @@ this environment.
   part of the design.
 
 ## Decision log
+
+**2026-11-30 — Superseding decision: team export layout.** The user's example
+replaces the earlier combined team CSV layout with one name section per member,
+containing the same daily table and formatted Normal call-outs/Overtime sections
+as a personal export. Show only the member's name in the section heading, and
+retain the personal export's columns and formatted lines without member fields.
+Separate member sections with one blank row. Group by user ID to keep namesakes
+separate, and order sections by display name then ID. Monthly work-date and
+start-date filtering semantics remain as previously recorded, as do saved logs,
+report totals, and legacy team CSV behavior.
 
 **2026-11-30 — Combined team call-out exports.** At the user's request, extend
 the personal Daily hours + formatted CSV to both team export menus. This

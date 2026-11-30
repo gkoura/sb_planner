@@ -1,5 +1,5 @@
 import { getCurrentSession } from "@/lib/auth-guard";
-import { callOutCsv, callOutDailyCsv } from "@/lib/call-out-export";
+import { callOutCsv, teamCallOutDailyCsv } from "@/lib/call-out-export";
 import { prisma } from "@/lib/prisma";
 import {
     filterCallOutMonth,
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     const daily = format === "daily";
     return new Response(
         daily
-            ? callOutDailyCsv(entries, filters.month ?? null, true)
+            ? teamCallOutDailyCsv(entries, filters.month ?? null)
             : callOutCsv(filterCallOutMonth(entries, filters.month), true),
         {
             headers: {
