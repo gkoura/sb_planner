@@ -243,6 +243,20 @@ state becomes invalid if the month status or current run changes.
 
 ## Delivery milestones
 
+**Combined team call-out export (2026-11-30):** team Export results and
+Export month now offer Daily hours + formatted CSV, matching personal exports.
+The shared daily allocator preserves each call-out's rounded total, including
+zero-hour dates and overnight carryover. Daily rows include member name/email;
+the Normal call-outs and Overtime sections follow in column A after two blank
+rows, with member identity on each formatted line. Member filters include
+inactive accounts. Monthly daily rows use the Athens work month, while formatted
+entries and report totals retain Athens start-month grouping. Carryover-only
+months have download links. Legacy team CSV URLs remain compatible. No migration
+or package is needed. Verified: all 118 tests, TypeScript, full ESLint (one
+existing home-page unused-variable warning), focused formatting, and diff checks
+pass. Route/render tests mock database and UI boundaries; interactive browser
+downloads and Excel rendering remain unverified.
+
 **Call-out draft retention (2026-11-21):** create-form validation now displays
 errors inline and retains the reason, duty role, and date/time selections for
 correction. A retry uses the same submission ID. Successful saves keep their
@@ -839,6 +853,16 @@ this environment.
   part of the design.
 
 ## Decision log
+
+**2026-11-30 — Combined team call-out exports.** At the user's request, extend
+the personal Daily hours + formatted CSV to both team export menus. This
+supersedes the earlier decision to keep those menus on the legacy team CSV.
+Preserve admin-only access and member filters, and include names and emails in
+both daily rows and formatted lines to distinguish equal display names. Monthly
+daily hours follow Athens work dates; formatted entries follow Athens start
+dates, matching the personal export. Team report grouping and totals retain
+their existing start-month semantics. Existing CSV endpoints and saved logs
+remain compatible.
 
 **2026-11-09 — Admin access to team call-outs.** Extend call-out read/export
 access to admins for the single team, including inactive accounts, so admins can

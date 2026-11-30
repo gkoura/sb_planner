@@ -42,9 +42,13 @@ export function filterCallOutMonth<T extends { startedAt: Date }>(
         : entries;
 }
 
-export function teamCallOutExportUrl(filters: TeamCallOutFilters) {
+export function teamCallOutExportUrl(
+    filters: TeamCallOutFilters,
+    format: "csv" | "daily" = "csv",
+) {
     const params = new URLSearchParams();
     if (filters.userId) params.set("userId", filters.userId);
     if (filters.month) params.set("month", filters.month);
+    if (format !== "csv") params.set("format", format);
     return `/api/admin/call-outs/export${params.size ? `?${params}` : ""}`;
 }

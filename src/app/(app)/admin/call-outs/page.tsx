@@ -51,23 +51,23 @@ async function TeamCallOutsContent({ searchParams }: TeamCallOutsPageProps) {
         (filters.userId && !users.some((user) => user.id === filters.userId)
             ? "This team member could not be found. Choose another member."
             : undefined);
-    const entries = filterError
+    const allEntries = filterError
         ? []
-        : filterCallOutMonth(
-              await prisma.callOut.findMany({
-                  where: teamCallOutWhere(filters),
-                  include: {
-                      user: {
-                          select: { name: true, email: true, isActive: true },
-                      },
+        : await prisma.callOut.findMany({
+              where: teamCallOutWhere(filters),
+              include: {
+                  user: {
+                      select: { name: true, email: true, isActive: true },
                   },
-                  orderBy: [{ startedAt: "desc" }, { id: "asc" }],
-              }),
-              filters.month,
-          ).map((entry) => ({
-              ...entry,
-              ...callOutDuration(entry.startedAt, entry.endedAt),
-          }));
+              },
+              orderBy: [{ startedAt: "desc" }, { id: "asc" }],
+          });
+    const entries = filterCallOutMonth(allEntries, filters.month).map(
+        (entry) => ({
+            ...entry,
+            ...callOutDuration(entry.startedAt, entry.endedAt),
+        }),
+    );
     const entriesByMember = Map.groupBy(entries, (entry) => entry.userId);
     const entriesByMonth = Map.groupBy(entries, (entry) =>
         athensParts(entry.startedAt).slice(0, 7),
@@ -76,6 +76,23 @@ async function TeamCallOutsContent({ searchParams }: TeamCallOutsPageProps) {
         (sum, entry) => sum + entry.roundedHours,
         0,
     );
+    const startMonths = new Set(
+        allEntries.map((entry) => athensParts(entry.startedAt).slice(0, 7)),
+    );
+    const carryoverMonths = Array.from(
+        new Set(
+            allEntries.map((entry) =>
+                athensParts(new Date(entry.endedAt.getTime() - 1)).slice(0, 7),
+            ),
+        ),
+    )
+        .filter(
+            (month) =>
+                !startMonths.has(month) &&
+                (!filters.month || filters.month === month),
+        )
+        .sort()
+        .reverse();
 
     return (
         <div className="grid gap-6">
@@ -131,7 +148,8 @@ async function TeamCallOutsContent({ searchParams }: TeamCallOutsPageProps) {
                 <p className="text-muted-foreground text-xs sm:col-span-2">
                     Leave the month blank for all months. Call-outs are grouped
                     by their Athens start month. Hours round up once per
-                    call-out.
+                    call-out. Monthly exports use work dates for daily hours and
+                    start dates for formatted entries.
                 </p>
                 <div className="flex flex-wrap gap-2 sm:col-span-2">
                     <Button type="submit">Apply filters</Button>
@@ -186,13 +204,35 @@ async function TeamCallOutsContent({ searchParams }: TeamCallOutsPageProps) {
                             label="Export filtered team call-outs"
                             items={[
                                 {
-                                    format: "csv",
-                                    label: "Export results as CSV",
-                                    href: teamCallOutExportUrl(filters),
+                                    format: "daily",
+                                    label: "Daily hours + formatted CSV",
+                                    href: teamCallOutExportUrl(
+                                        filters,
+                                        "daily",
+                                    ),
                                 },
                             ]}
                         />
                     </section>
+
+                    {carryoverMonths.map((month) => (
+                        <Button
+                            key={month}
+                            nativeButton={false}
+                            render={
+                                <Link
+                                    href={teamCallOutExportUrl(
+                                        { ...filters, month },
+                                        "daily",
+                                    )}
+                                />
+                            }
+                            variant="outline"
+                            className="justify-self-start"
+                        >
+                            Daily hours + formatted CSV for {month}
+                        </Button>
+                    ))}
 
                     {entries.length === 0 ? (
                         <p className="text-muted-foreground">
@@ -239,10 +279,10 @@ async function TeamCallOutsContent({ searchParams }: TeamCallOutsPageProps) {
                                                     sum + entry.roundedHours,
                                                 0,
                                             ),
-                                            exportHref: teamCallOutExportUrl({
-                                                ...filters,
-                                                month,
-                                            }),
+                                            exportHref: teamCallOutExportUrl(
+                                                { ...filters, month },
+                                                "daily",
+                                            ),
                                             content: monthEntries.map(
                                                 (entry) => (
                                                     <TeamCallOutCard

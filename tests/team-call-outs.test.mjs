@@ -168,10 +168,12 @@ async function renderPage(params) {
 test("team page and export deny anonymous and engineer access before reading any team data", async () => {
     for (const role of [null, "ENGINEER"]) {
         reset(role);
-        assert.equal(
-            (await GET(request("?userId=inactive"))).status,
-            role ? 403 : 401,
-        );
+        for (const format of ["csv", "daily"])
+            assert.equal(
+                (await GET(request(`?userId=inactive&format=${format}`)))
+                    .status,
+                role ? 403 : 401,
+            );
         await assert.rejects(pageContent(), /redirect:/);
         assert.equal(state.callOutQueries.length, 0);
         assert.equal(state.userQueries, 0);
@@ -220,6 +222,139 @@ test("member and month filters retain cross-month daily portions and exclude oth
     );
 });
 
+test("combined team export includes daily member identities and formatted normal and overtime sections", async () => {
+    reset();
+    entries.push(
+        entry(
+            "overtime",
+            "engineer",
+            "2026-11-02T18:00",
+            "2026-11-02T19:15",
+            "Project overtime",
+            "OVERTIME",
+        ),
+    );
+    try {
+        const response = await GET(request("?format=daily"));
+        assert.equal(response.status, 200);
+        assert.equal(
+            response.headers.get("Content-Type"),
+            "text/csv; charset=utf-8",
+        );
+        assert.equal(
+            response.headers.get("Cache-Control"),
+            "private, no-store",
+        );
+        assert.match(
+            response.headers.get("Content-Disposition"),
+            /filename="team-call-outs-daily-hours.csv"/,
+        );
+        const rows = (await response.text()).split("\r\n");
+        assert.equal(
+            rows[0],
+            '"member_name","member_email","work_date","hours_to_log","minutes_worked","duty_role","start_athens","end_athens","reason"',
+        );
+        assert.match(
+            rows[1],
+            /^"Alex","former@example.test","2026-10-20","1","15"/,
+        );
+        assert.match(
+            rows[2],
+            /^"Admin","admin@example.test","2026-10-21","1","15"/,
+        );
+        assert.match(
+            rows[3],
+            /^"Alex","alex@example.test","2026-10-31","1","30"/,
+        );
+        assert.match(
+            rows[4],
+            /^"Alex","alex@example.test","2026-11-01","0","30"/,
+        );
+        assert.match(
+            rows[5],
+            /^"Alex","alex@example.test","2026-11-01","2","61"/,
+        );
+        assert.match(
+            rows[6],
+            /^"Alex","alex@example.test","2026-11-02","2","75","OVERTIME"/,
+        );
+        assert.deepEqual(rows.slice(7), [
+            '""',
+            '""',
+            '"Normal call-outs"',
+            '"20/10/26 | 10:00 - 10:15 | Alex (former@example.test) | Historical support"',
+            '"21/10/26 | 10:00 - 10:15 | Admin (admin@example.test) | Admin support"',
+            '"31/10/26 | 23:30 - 00:30 | Alex (alex@example.test) | Cross-month incident"',
+            '"01/11/26 | 00:30 - 01:31 | Alex (alex@example.test) | November support"',
+            '""',
+            '"Overtime"',
+            '"02/11/26 | 18:00 - 19:15 | Alex (alex@example.test) | Project overtime"',
+        ]);
+    } finally {
+        entries.pop();
+    }
+});
+
+test("combined monthly team export allocates before work-month filtering and formats only start-month entries", async () => {
+    reset();
+    const october = await GET(
+        request("?userId=engineer&month=2026-10&format=daily"),
+    );
+    assert.match(
+        october.headers.get("Content-Disposition"),
+        /filename="team-call-outs-member-2026-10-daily-hours.csv"/,
+    );
+    assert.deepEqual((await october.text()).split("\r\n").slice(1), [
+        '"Alex","alex@example.test","2026-10-31","1","30","PRIMARY","2026-10-31T23:30","2026-11-01T00:30","Cross-month incident"',
+        '""',
+        '""',
+        '"Normal call-outs"',
+        '"31/10/26 | 23:30 - 00:30 | Alex (alex@example.test) | Cross-month incident"',
+        '""',
+        '"Overtime"',
+        '"No entries."',
+    ]);
+    const november = await (
+        await GET(request("?userId=engineer&month=2026-11&format=daily"))
+    ).text();
+    assert.match(november, /"2026-11-01","0","30","PRIMARY"/);
+    assert.match(november, /"2026-11-01","2","61","SUPPORT"/);
+    assert.match(
+        november,
+        /01\/11\/26 \| 00:30 - 01:31 \| Alex \(alex@example.test\) \| November support/,
+    );
+    assert.doesNotMatch(
+        november,
+        /\| Cross-month incident|Historical support|Admin support/,
+    );
+    assert.equal(state.callOutQueries[0].where.userId, "engineer");
+
+    const inactive = await (
+        await GET(request("?userId=inactive&format=daily"))
+    ).text();
+    assert.match(
+        inactive,
+        /Alex \(former@example.test\) \| Historical support/,
+    );
+    assert.doesNotMatch(
+        inactive,
+        /alex@example.test|Admin support|Cross-month incident/,
+    );
+
+    const empty = await (
+        await GET(request("?month=2025-01&format=daily"))
+    ).text();
+    assert.deepEqual(empty.split("\r\n").slice(1), [
+        '""',
+        '""',
+        '"Normal call-outs"',
+        '"No entries."',
+        '""',
+        '"Overtime"',
+        '"No entries."',
+    ]);
+});
+
 test("invalid and repeated export filters fail before reading logs; empty results retain CSV headers", async () => {
     reset();
     for (const query of [
@@ -229,6 +364,12 @@ test("invalid and repeated export filters fail before reading logs; empty result
         "?month=garbage",
         "?month=2026-10&month=2026-11",
         "?userId=admin&userId=inactive",
+        "?format=unknown",
+        "?format=",
+        "?format=daily&format=csv",
+        "?format=daily&format=daily",
+        "?format=daily&month=2026-13",
+        "?format=daily&userId=admin&userId=inactive",
     ])
         assert.equal((await GET(request(query))).status, 400);
     assert.equal(state.callOutQueries.length, 0);
@@ -249,6 +390,8 @@ test("admin page renders distinct member identities, hours, history, and matchin
     assert.match(html, /3 call-outs/);
     assert.match(html, /3 hours logged/);
     assert.match(html, /\/api\/admin\/call-outs\/export\?month=2026-10/);
+    assert.equal(html.match(/Daily hours \+ formatted CSV<\/a>/g).length, 2);
+    assert.equal(html.match(/month=2026-10&amp;format=daily/g).length, 2);
     assert.doesNotMatch(
         html,
         /November support|\/api\/call-outs\/export|>Edit<|>Delete</,
@@ -260,8 +403,58 @@ test("admin page renders distinct member identities, hours, history, and matchin
     assert.match(member, /1 hour rounded.*60 minutes worked/);
     assert.doesNotMatch(
         member,
-        /Historical support|Admin support|November support/,
+        /Historical support|Admin support|November support|Export results as CSV|Export month as CSV/,
     );
+    assert.equal(
+        member.match(/userId=engineer&amp;month=2026-10&amp;format=daily/g)
+            .length,
+        2,
+    );
+});
+
+test("team exports and links include work in a month with no new entries", async () => {
+    reset();
+    entries.push(
+        entry(
+            "carryover",
+            "engineer",
+            "2026-12-31T23:30",
+            "2027-01-01T00:30",
+            "Year boundary",
+        ),
+    );
+    try {
+        const html = await renderPage({ userId: "engineer" });
+        assert.match(html, /Daily hours \+ formatted CSV for 2027-01/);
+        assert.match(
+            html,
+            /userId=engineer&amp;month=2027-01&amp;format=daily/,
+        );
+        const filtered = await renderPage({
+            userId: "engineer",
+            month: "2027-01",
+        });
+        assert.match(filtered, /No call-outs found/);
+        assert.match(filtered, /Daily hours \+ formatted CSV for 2027-01/);
+        assert.doesNotMatch(
+            await renderPage({ userId: "engineer", month: "2026-12" }),
+            /Daily hours \+ formatted CSV for 2027-01/,
+        );
+        assert.doesNotMatch(
+            await renderPage({ userId: "inactive" }),
+            /Daily hours \+ formatted CSV for 2027-01/,
+        );
+        const csv = await (
+            await GET(request("?userId=engineer&month=2027-01&format=daily"))
+        ).text();
+        assert.match(csv, /"Alex","alex@example.test","2027-01-01","0","30"/);
+        assert.match(
+            csv,
+            /"Normal call-outs"\r\n"No entries\."\r\n""\r\n"Overtime"\r\n"No entries\."$/,
+        );
+    } finally {
+        entries.pop();
+    }
 });
 
 test("page shows empty and invalid filter states without broadening the log query", async () => {
@@ -275,7 +468,10 @@ test("page shows empty and invalid filter states without broadening the log quer
         state.callOutQueries = [];
         const html = await renderPage(params);
         assert.match(html, /role="alert"/);
-        assert.doesNotMatch(html, /Export results as CSV|Historical support/);
+        assert.doesNotMatch(
+            html,
+            /Daily hours \+ formatted CSV|Historical support/,
+        );
         assert.equal(state.callOutQueries.length, 0);
     }
 });
@@ -297,10 +493,38 @@ test("CSV protects member identities and reasons from formulas and escapes quote
     assert.match(csv, /"'=HYPERLINK\(""bad""\)\nsecond line"/);
 });
 
+test("combined team CSV escapes identities and reasons and keeps formatted entries on one row", async () => {
+    const { callOutDailyCsv } = await import("../src/lib/call-out-export.ts");
+    const csv = callOutDailyCsv(
+        [
+            {
+                ...entries[0],
+                reason: '=HYPERLINK("bad")\nsecond line',
+                user: { name: "+Formula\nName", email: "@address" },
+            },
+        ],
+        null,
+        true,
+    );
+    assert.match(csv, /"'\+Formula\nName","'@address"/);
+    assert.match(csv, /"'=HYPERLINK\(""bad""\)\nsecond line"/);
+    assert.match(
+        csv,
+        /"31\/10\/26 \| 23:30 - 00:30 \| \+Formula Name \(@address\) \| =HYPERLINK\(""bad""\) second line"/,
+    );
+});
+
 test("export links safely encode member IDs and filters accept cleared fields", () => {
     assert.equal(
         teamCallOutExportUrl({ userId: "id&month=other", month: "2026-10" }),
         "/api/admin/call-outs/export?userId=id%26month%3Dother&month=2026-10",
+    );
+    assert.equal(
+        teamCallOutExportUrl(
+            { userId: "id&month=other", month: "2026-10" },
+            "daily",
+        ),
+        "/api/admin/call-outs/export?userId=id%26month%3Dother&month=2026-10&format=daily",
     );
     assert.deepEqual(
         parseTeamCallOutFilters({ userId: "", month: "" }).filters,

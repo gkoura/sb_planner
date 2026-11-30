@@ -15,7 +15,10 @@ function cell(value: string | number) {
     return `"${text.replace(/^[\s]*[=+@\-\t\r]/, "'$&").replace(/"/g, '""')}"`;
 }
 
-export function callOutFormatted(entries: ExportEntry[]) {
+export function callOutFormatted(
+    entries: ExportEntry[],
+    includeMember = false,
+) {
     const normal: string[] = [];
     const overtime: string[] = [];
     for (const entry of entries) {
@@ -23,9 +26,15 @@ export function callOutFormatted(entries: ExportEntry[]) {
         const end = athensParts(entry.endedAt);
         const date = `${start.slice(8, 10)}/${start.slice(5, 7)}/${start.slice(2, 4)}`;
         const reason = entry.reason.replace(/[\r\n\u2028\u2029]+/g, " ");
+        const member = includeMember
+            ? `${entry.user?.name ?? ""} (${entry.user?.email ?? ""}) | `.replace(
+                  /[\r\n\u2028\u2029]+/g,
+                  " ",
+              )
+            : "";
         const section = entry.role === "OVERTIME" ? overtime : normal;
         section.push(
-            `${date} | ${start.slice(11)} - ${end.slice(11)} | ${reason}`,
+            `${date} | ${start.slice(11)} - ${end.slice(11)} | ${member}${reason}`,
         );
     }
     return [
@@ -77,9 +86,14 @@ export function callOutCsv(entries: ExportEntry[], includeMember = false) {
     return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
-export function callOutDailyCsv(entries: ExportEntry[], month: string | null) {
+export function callOutDailyCsv(
+    entries: ExportEntry[],
+    month: string | null,
+    includeMember = false,
+) {
     const rows: (string | number)[][] = [
         [
+            ...(includeMember ? ["member_name", "member_email"] : []),
             "work_date",
             "hours_to_log",
             "minutes_worked",
@@ -96,6 +110,9 @@ export function callOutDailyCsv(entries: ExportEntry[], month: string | null) {
             // Allocate the full entry before filtering by work month.
             if (month !== null && day.date.slice(0, 7) !== month) continue;
             rows.push([
+                ...(includeMember
+                    ? [entry.user?.name ?? "", entry.user?.email ?? ""]
+                    : []),
                 day.date,
                 day.hours,
                 day.minutes,
@@ -111,7 +128,10 @@ export function callOutDailyCsv(entries: ExportEntry[], month: string | null) {
             month === null ||
             athensParts(entry.startedAt).slice(0, 7) === month,
     );
-    const formattedRows = callOutFormatted(formattedEntries).split("\r\n");
+    const formattedRows = callOutFormatted(
+        formattedEntries,
+        includeMember,
+    ).split("\r\n");
     return [
         ...rows.map((row) => row.map(cell).join(",")),
         cell(""),

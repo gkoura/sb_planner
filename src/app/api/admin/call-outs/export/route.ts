@@ -1,5 +1,5 @@
 import { getCurrentSession } from "@/lib/auth-guard";
-import { callOutCsv } from "@/lib/call-out-export";
+import { callOutCsv, callOutDailyCsv } from "@/lib/call-out-export";
 import { prisma } from "@/lib/prisma";
 import {
     filterCallOutMonth,
@@ -14,6 +14,14 @@ export async function GET(request: Request) {
         return new Response("Forbidden", { status: 403 });
 
     const params = new URL(request.url).searchParams;
+    const format = params.get("format") ?? "csv";
+    if (
+        params.getAll("format").length > 1 ||
+        (format !== "csv" && format !== "daily")
+    )
+        return new Response("Choose CSV or Daily hours + formatted CSV.", {
+            status: 400,
+        });
     const { filters, error } = parseTeamCallOutFilters({
         userId:
             params.getAll("userId").length > 1
@@ -31,12 +39,15 @@ export async function GET(request: Request) {
         include: { user: { select: { name: true, email: true } } },
         orderBy: [{ startedAt: "asc" }, { id: "asc" }],
     });
+    const daily = format === "daily";
     return new Response(
-        callOutCsv(filterCallOutMonth(entries, filters.month), true),
+        daily
+            ? callOutDailyCsv(entries, filters.month ?? null, true)
+            : callOutCsv(filterCallOutMonth(entries, filters.month), true),
         {
             headers: {
                 "Content-Type": "text/csv; charset=utf-8",
-                "Content-Disposition": `attachment; filename="team-call-outs${filters.userId ? "-member" : ""}${filters.month ? `-${filters.month}` : ""}.csv"`,
+                "Content-Disposition": `attachment; filename="team-call-outs${filters.userId ? "-member" : ""}${filters.month ? `-${filters.month}` : ""}${daily ? "-daily-hours" : ""}.csv"`,
                 "Cache-Control": "private, no-store",
             },
         },
