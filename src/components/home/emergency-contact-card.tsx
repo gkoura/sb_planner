@@ -3,7 +3,7 @@ import { PhoneCall } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
-const MR_OPERATORS_PHONE_NUMBER = "2103578130";
+const MR_OPERATORS_PHONE_NUMBER = "2103579131";
 
 export function EmergencyContactCard() {
     return (
